@@ -14,8 +14,8 @@ import "Model.js" as Model
 // with live window previews, and follows the steps.
 //
 // Lift after moving the selection: switch to it. Lift without moving: the grid
-// stays open (pinned); then swipe again, click a card, or use arrows + Enter.
-// Esc or a click outside closes it.
+// stays open (pinned); then swipe again or use arrows + Enter. The pointer never
+// selects: only the fingers (or keys) do. Esc or a click outside closes it.
 Item {
   id: root
 
@@ -244,7 +244,7 @@ Item {
       border.width: 1
       border.color: Util.alpha(root.textColor, 0.10)
 
-      // Swallow clicks on the panel so they don't close it.
+      // Swallow clicks on the panel so they don't close it; cards ignore the pointer.
       MouseArea { anchors.fill: parent; enabled: root.pinned }
 
       Grid {
@@ -289,14 +289,6 @@ Item {
                 : Util.alpha(root.textColor, 0.045)
               border.width: card.isSelected ? Math.max(2, Style.space(2)) : 1
               border.color: card.isSelected ? root.accent : Util.alpha(root.textColor, 0.09)
-            }
-
-            MouseArea {
-              anchors.fill: parent
-              enabled: root.pinned
-              hoverEnabled: true
-              onEntered: root.selected = card.index
-              onClicked: root.commit(card.index)
             }
 
             // Big number, app icons, window count.

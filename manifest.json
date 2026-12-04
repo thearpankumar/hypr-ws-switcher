@@ -1,9 +1,10 @@
 {
   "schemaVersion": 1,
-  "id": "hypr-ws-switcher",
+  "id": "io.github.thearpankumar.ws-switcher",
   "name": "Workspace switcher",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "thearpankumar",
+  "license": "MIT",
   "description": "3-finger swipe workspace switcher: grid of workspaces with live previews, hold to pick, flick to switch. Gesture: hypr/ws-switcher.lua",
   "kinds": [
     "service"

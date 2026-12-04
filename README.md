@@ -9,18 +9,22 @@ shows the workspace number, app icons, the window count, and live previews of it
 Colours follow the current Omarchy theme.
 
 - Keep the fingers down and move them: the selection follows. Lift to switch to it.
-- Lift without moving: the grid stays open. Then swipe again, click a card, or use the arrow
-  keys and Enter. Esc or a click outside closes it.
+- Lift without moving: the grid stays open. Then swipe again, or use the arrow keys and
+  Enter. Esc or a click outside closes it. The mouse pointer never changes the selection.
 - A quick flick left or right skips the grid and goes to the next or previous workspace.
 
 ## Requirements
 
 - Hyprland 0.56 or newer, with the Lua config. The switcher uses Lua live gestures.
 - Omarchy, whose shell draws the grid.
+- A touchpad. Apart from Omarchy itself there are no other dependencies.
+
+Two parts: the Omarchy shell plugin (installed by `omarchy plugin add`) and a Hyprland Lua
+file that ships inside it but must be loaded from `hyprland.lua` by hand (step 2 below).
 
 ## Install
 
-1. Add the shell plugin. This clones the repo into `~/.config/omarchy/plugins/hypr-ws-switcher/`:
+1. Add the shell plugin. This clones the repo into `~/.config/omarchy/plugins/io.github.thearpankumar.ws-switcher/`:
 
    ```bash
    omarchy plugin add https://github.com/thearpankumar/hypr-ws-switcher --enable
@@ -30,7 +34,7 @@ Colours follow the current Omarchy theme.
 
    ```lua
    -- hypr-ws-switcher (installed with `omarchy plugin add`).
-   local ws_switcher = os.getenv("HOME") .. "/.config/omarchy/plugins/hypr-ws-switcher/hypr/ws-switcher.lua"
+   local ws_switcher = os.getenv("HOME") .. "/.config/omarchy/plugins/io.github.thearpankumar.ws-switcher/hypr/ws-switcher.lua"
    local ws_file = io.open(ws_switcher)
    if ws_file then ws_file:close(); dofile(ws_switcher) end
    ```
@@ -45,8 +49,16 @@ Colours follow the current Omarchy theme.
 
 4. Run `hyprctl reload`.
 
-Update with `omarchy plugin update hypr-ws-switcher`, then `omarchy restart shell` and
+Update with `omarchy plugin update io.github.thearpankumar.ws-switcher`, then `omarchy restart shell` and
 `hyprctl reload`.
+
+## Remove
+
+1. `omarchy plugin remove io.github.thearpankumar.ws-switcher`
+2. Delete the loader lines from `~/.config/hypr/hyprland.lua`.
+3. Optional: bring back Omarchy's 3-finger workspace swipe by uncommenting it in
+   `~/.config/hypr/input.lua`, and delete `~/.config/hypr/ws-switcher.conf.lua`.
+4. Run `hyprctl reload`.
 
 ## Settings
 
