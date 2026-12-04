@@ -21,9 +21,11 @@ Item {
   id: root
 
   // Only the private per-user runtime dir, never shared /tmp: events read from a
-  // place others can write would let them drive the switcher.
+  // place others can write would let them drive the switcher. Nothing is watched
+  // until runtimeCheck (below) confirms the same checks the Lua writer makes.
   readonly property string runtimeDir: Quickshell.env("XDG_RUNTIME_DIR") || ""
-  readonly property string statePath: runtimeDir.charAt(0) === "/" ? runtimeDir + "/omarchy-ws-switcher" : ""
+  property bool runtimeTrusted: false
+  readonly property string statePath: runtimeTrusted ? runtimeDir + "/omarchy-ws-switcher" : ""
 
   property bool opened: false
   property bool pinned: false
@@ -147,6 +149,21 @@ Item {
     } else if (s.phase === "close" || s.phase === "flick" || !pinned) {
       close()
     }
+  }
+
+  // The dir must be ours and 0700, like the Lua writer checks; an existing state
+  // file must be a regular file (not a link), ours, and not group/other-writable.
+  Process {
+    id: runtimeCheck
+    running: root.runtimeDir.charAt(0) === "/"
+    command: ["sh", "-c", [
+      'd=$1; f=$d/omarchy-ws-switcher;',
+      '[ "$(stat -c "%u %a" -- "$d" 2>/dev/null)" = "$(id -u) 700" ] || exit 1;',
+      'if [ -L "$f" ]; then exit 1; fi;',
+      '[ -e "$f" ] || exit 0;',
+      '[ -f "$f" ] && [ "$(stat -c %u -- "$f")" = "$(id -u)" ] && [ $(( 0$(stat -c %a -- "$f") & 022 )) -eq 0 ]'
+    ].join(' '), "sh", root.runtimeDir]
+    onExited: function(code) { root.runtimeTrusted = code === 0 }
   }
 
   FileView {
