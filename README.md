@@ -19,7 +19,7 @@ the current Omarchy theme.
 |---|---|
 | Swipe in any direction and hold | The grid opens on the workspace you are on |
 | Keep holding and move the fingers | The selection moves card by card |
-| Lift after moving | Switches to the selected workspace |
+| Lift after moving | Switches to the selected workspace; if that is the one you are on, the grid just closes |
 | Lift without moving | The grid stays open |
 | Swipe again while it is open | Moves the selection; lift to switch |
 | Swipe and lift again without moving | Closes the grid |

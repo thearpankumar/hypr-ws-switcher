@@ -32,9 +32,10 @@ Item {
   property int lastSeq: -1
   property int lastCol: 0
   property int lastRow: 0
-  property int gestureStart: 0
   // Whether the grid was already pinned open when this swipe began.
   property bool pinnedAtStart: false
+  // Whether the selection changed at any point during this swipe.
+  property bool movedThisGesture: false
 
   readonly property int columns: Model.columnsFor(cards.length)
 
@@ -105,19 +106,22 @@ Item {
       if (!opened) open()
       lastCol = 0
       lastRow = 0
-      gestureStart = selected
       pinnedAtStart = pinned
+      movedThisGesture = false
     }
     if (!opened) return
 
     if (begins) {
       if (!pinned) watchdog.restart()
+      var before = selected
       step(s.col - lastCol, s.row - lastRow)
+      if (selected !== before) movedThisGesture = true
       lastCol = s.col
       lastRow = s.row
     } else if (s.phase === "end") {
-      if (selected !== gestureStart) commit(selected)
-      else if (pinnedAtStart) close() // swipe and lift again without moving: close
+      var action = Model.liftAction(movedThisGesture, pinnedAtStart)
+      if (action === "commit") commit(selected)
+      else if (action === "close") close()
       else { pinned = true; watchdog.stop() }
     } else if (s.phase === "close" || s.phase === "flick" || !pinned) {
       close()

@@ -73,6 +73,18 @@ function buildCards(windows) {
   })
 }
 
+// What lifting the fingers does. `moved`: the selection changed at some point
+// during this swipe (even if it came back to where it began); a step blocked at
+// an edge, like the opening swipe up, is not a move. `pinnedAtStart`: the grid
+// was already open, kept up by an earlier lift.
+//   commit: switch to the selection (closes; no switch if it is the current one)
+//   pin:    keep the grid open
+//   close:  close without switching
+function liftAction(moved, pinnedAtStart) {
+  if (moved) return "commit"
+  return pinnedAtStart ? "close" : "pin"
+}
+
 function indexOfWorkspace(cards, id) {
   for (var i = 0; i < cards.length; i++) if (cards[i].id === id) return i
   return 0
