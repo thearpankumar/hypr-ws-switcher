@@ -102,6 +102,13 @@ The shell plugin (`Service.qml`) watches that file and draws the grid. Cards shr
 the screen, and rows are balanced. Live previews use Quickshell's `ScreencopyView`. They exist
 only while the grid is open: closing it destroys them, so they cost nothing when hidden.
 
+At most 12 windows get a live preview; others show their app icon. While the grid sits open
+with no swipe or key for 2 seconds, previews freeze on their last frame and stop capturing.
+
+The state file is only ever written in `$XDG_RUNTIME_DIR`, and only if that folder is yours
+with mode 0700. Otherwise the gesture turns itself off and shows a notification. Window icons
+come only from desktop entries and the icon theme folders.
+
 After editing the plugin's QML, run `omarchy restart shell`, because hot reload can leave it
 stale. `node test.js` checks the selection and layout logic.
 

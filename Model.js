@@ -73,6 +73,17 @@ function buildCards(windows) {
   })
 }
 
+// Marks which windows get a live preview: the first `max`, in card order
+// (`capture` true). The rest show their app icon, so a desktop with many
+// windows never runs dozens of captures at once.
+function markCaptures(cards, max) {
+  var n = 0
+  for (var i = 0; i < cards.length; i++)
+    for (var j = 0; j < cards[i].windows.length; j++)
+      cards[i].windows[j].capture = n++ < max
+  return n
+}
+
 // What lifting the fingers does. `moved`: the selection changed at some point
 // during this swipe (even if it came back to where it began); a step blocked at
 // an edge, like the opening swipe up, is not a move. `pinnedAtStart`: the grid

@@ -2,7 +2,7 @@
 const fs = require("fs"), assert = require("assert")
 const M = {}
 new Function("exports", fs.readFileSync(__dirname + "/Model.js", "utf8").replace(".pragma library", "") +
-  "\nexports.move=move;exports.parseState=parseState;exports.buildCards=buildCards;exports.columnsFor=columnsFor;exports.cardWidthFor=cardWidthFor;exports.indexOfWorkspace=indexOfWorkspace;exports.liftAction=liftAction")(M)
+  "\nexports.move=move;exports.parseState=parseState;exports.buildCards=buildCards;exports.columnsFor=columnsFor;exports.cardWidthFor=cardWidthFor;exports.indexOfWorkspace=indexOfWorkspace;exports.liftAction=liftAction;exports.markCaptures=markCaptures")(M)
 
 // 8 cards, 5 wide: row 0 = 0..4, row 1 = 5..7
 assert.strictEqual(M.move(0, 8, 5, 1, 0), 1)
@@ -47,4 +47,10 @@ assert.strictEqual(M.liftAction(false, false), "pin")    // first swipe up, lift
 assert.strictEqual(M.liftAction(true, false), "commit")  // hold, move, lift: switch
 assert.strictEqual(M.liftAction(true, true), "commit")   // moved away and back to current: commit (closes)
 assert.strictEqual(M.liftAction(false, true), "close")   // open, swipe again without moving: close
+// live preview cap
+{
+  const cs = [{ windows: [{}, {}, {}] }, { windows: [{}, {}] }]
+  assert.strictEqual(M.markCaptures(cs, 4), 5)
+  assert.deepStrictEqual(cs.flatMap(c => c.windows.map(w => w.capture)), [true, true, true, true, false])
+}
 console.log("ok")

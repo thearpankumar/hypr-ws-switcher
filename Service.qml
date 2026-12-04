@@ -20,7 +20,10 @@ import "Model.js" as Model
 Item {
   id: root
 
-  readonly property string statePath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/omarchy-ws-switcher"
+  // Only the private per-user runtime dir, never shared /tmp: events read from a
+  // place others can write would let them drive the switcher.
+  readonly property string runtimeDir: Quickshell.env("XDG_RUNTIME_DIR") || ""
+  readonly property string statePath: runtimeDir.charAt(0) === "/" ? runtimeDir + "/omarchy-ws-switcher" : ""
 
   property bool opened: false
   property bool pinned: false
@@ -36,6 +39,12 @@ Item {
   property bool pinnedAtStart: false
   // Whether the selection changed at any point during this swipe.
   property bool movedThisGesture: false
+  // Pinned with no swipe or key for a while: previews stop capturing and keep
+  // their last frame until the next swipe or key.
+  property bool idle: false
+  readonly property bool previewsLive: opened && !idle
+  // Live previews at most; other windows show their app icon.
+  readonly property int maxLivePreviews: 12
 
   readonly property int columns: Model.columnsFor(cards.length)
 
@@ -58,7 +67,9 @@ Item {
         monitor: ws.monitor
       })
     }
-    return Model.buildCards(windows)
+    var cards = Model.buildCards(windows)
+    Model.markCaptures(cards, maxLivePreviews)
+    return cards
   }
 
   function open() {
@@ -69,6 +80,7 @@ Item {
     selected = Model.indexOfWorkspace(cards, activeId)
     pinned = false
     revealed = false
+    idle = false
     opened = cards.length > 0
     if (opened) revealTimer.restart()
   }
@@ -79,7 +91,15 @@ Item {
     // Destroys the previews: a ScreencopyView keeps capturing while it exists.
     cards = []
     pinned = false
+    idle = false
     watchdog.stop()
+    idleTimer.stop()
+  }
+
+  // Any swipe or key while pinned wakes the previews.
+  function wake() {
+    idle = false
+    if (pinned) idleTimer.restart()
   }
 
   function commit(index) {
@@ -110,6 +130,7 @@ Item {
       movedThisGesture = false
     }
     if (!opened) return
+    wake()
 
     if (begins) {
       if (!pinned) watchdog.restart()
@@ -122,7 +143,7 @@ Item {
       var action = Model.liftAction(movedThisGesture, pinnedAtStart)
       if (action === "commit") commit(selected)
       else if (action === "close") close()
-      else { pinned = true; watchdog.stop() }
+      else { pinned = true; watchdog.stop(); idleTimer.restart() }
     } else if (s.phase === "close" || s.phase === "flick" || !pinned) {
       close()
     }
@@ -134,6 +155,12 @@ Item {
     printErrors: false
     onFileChanged: reload()
     onLoaded: root.onState(text())
+  }
+
+  Timer {
+    id: idleTimer
+    interval: 2000
+    onTriggered: if (root.pinned) root.idle = true
   }
 
   Timer {
@@ -154,17 +181,18 @@ Item {
   property var iconIndex: ({})
   property var pendingIconIndex: ({})
 
+  // Bounded: 10 s, icon-theme depth only, at most 20000 entries.
   Process {
     running: true
-    command: ["bash", "-c", [
+    command: ["timeout", "10", "bash", "-c", [
       'dirs="$HOME/.icons $HOME/.local/share/icons";',
       'IFS=":"; for d in ${XDG_DATA_DIRS:-/usr/local/share:/usr/share}; do dirs="$dirs $d/icons"; done; unset IFS;',
       '{',
       '  for base in $dirs; do',
-      '    [[ -d $base ]] && find "$base" -path "*/apps/*" \\( -name "*.svg" -o -name "*.png" \\) 2>/dev/null;',
+      '    [[ -d $base ]] && find "$base" -maxdepth 5 -path "*/apps/*" \\( -name "*.svg" -o -name "*.png" \\) 2>/dev/null;',
       '  done;',
       '  find /usr/share/pixmaps -maxdepth 1 \\( -name "*.svg" -o -name "*.png" \\) 2>/dev/null;',
-      '} | awk \'/\\.svg$/ { print; next } { png[++n] = $0 } END { for (i = 1; i <= n; i++) print png[i] }\''
+      '} | head -n 20000 | awk \'/\\.svg$/ { print; next } { png[++n] = $0 } END { for (i = 1; i <= n; i++) print png[i] }\''
     ].join(' ')]
     stdout: SplitParser {
       onRead: function(line) {
@@ -177,11 +205,14 @@ Item {
     onExited: root.iconIndex = root.pendingIconIndex
   }
 
+  // Icons come only from desktop-entry metadata or the icon dirs scanned above.
+  // The app id is set by the window itself, so it is only ever a plain name:
+  // never a path.
   function iconFor(appId) {
     var entry = appId ? DesktopEntries.heuristicLookup(appId) : null
+    if (entry && entry.icon && entry.icon.charAt(0) === "/") return Util.fileUrl(entry.icon)
     var name = entry && entry.icon ? entry.icon : appId
-    if (!name) return ""
-    if (name.charAt(0) === "/") return Util.fileUrl(name)
+    if (!name || name.indexOf("/") >= 0 || name.indexOf("..") >= 0) return ""
     var found = root.iconIndex[name]
     return found ? Util.fileUrl(found) : Quickshell.iconPath(name, true)
   }
@@ -225,6 +256,7 @@ Item {
       anchors.fill: parent
       focus: root.pinned
       Keys.onPressed: function(event) {
+        root.wake()
         var key = Util.readingKey ? Util.readingKey(event) : event.key
         if (key === Qt.Key_Escape) root.close()
         else if (key === Qt.Key_Return || key === Qt.Key_Enter || key === Qt.Key_Space) root.commit(root.selected)
@@ -430,8 +462,8 @@ Item {
                     ScreencopyView {
                       id: shot
                       anchors.fill: parent
-                      captureSource: root.opened && win.modelData.toplevel ? win.modelData.toplevel.wayland : null
-                      live: root.opened
+                      captureSource: root.opened && win.modelData.capture && win.modelData.toplevel ? win.modelData.toplevel.wayland : null
+                      live: root.previewsLive
                     }
                   }
                 }

@@ -49,7 +49,32 @@ if conf_file then
   end
 end
 
-local STATE = (os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/omarchy-ws-switcher"
+-- The state file lives only in the private per-user runtime dir (0700, owned by
+-- us), never in shared /tmp: nobody else can plant a link where we write or feed
+-- the shell fake gesture events. Checked once at load.
+local function private_runtime_dir()
+  local dir = os.getenv("XDG_RUNTIME_DIR")
+  if not dir or dir:sub(1, 1) ~= "/" or dir:find("'", 1, true) then
+    return nil
+  end
+  local probe = io.popen("stat -c '%u %a' -- '" .. dir .. "' 2>/dev/null; id -u")
+  if not probe then
+    return nil
+  end
+  local owner, mode, uid = probe:read("*n", "*l", "*n")
+  probe:close()
+  if owner and uid and owner == uid and mode and mode:match("^%s*700$") then
+    return dir
+  end
+  return nil
+end
+
+local RUNTIME = private_runtime_dir()
+if not RUNTIME then
+  hl.notification.create({ text = "ws-switcher: XDG_RUNTIME_DIR is missing or not private (0700, yours); gesture disabled", timeout = 8000, icon = "warning" })
+  return
+end
+local STATE = RUNTIME .. "/omarchy-ws-switcher"
 local sensitivity = math.max(0.1, settings.sensitivity)
 local STEP_X = settings.step_x / sensitivity
 local STEP_Y = settings.step_y / sensitivity
