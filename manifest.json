@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "io.github.thearpankumar.ws-switcher",
-  "name": "Workspace switcher",
+  "name": "Swipe Workspace Switcher",
   "version": "1.2.0",
   "author": "thearpankumar",
   "license": "MIT",

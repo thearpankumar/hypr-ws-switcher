@@ -1,4 +1,4 @@
-# hypr-ws-switcher
+# Swipe Workspace Switcher (hypr-ws-switcher)
 
 A touchpad workspace switcher for [Omarchy](https://omarchy.org/) on Hyprland. It uses no
 compiled code, only Hyprland's Lua gesture API and an Omarchy shell plugin, so nothing needs
