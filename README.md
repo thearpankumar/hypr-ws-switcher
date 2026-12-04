@@ -1,4 +1,4 @@
-# Workspace switcher (3-finger swipe)
+# hypr-ws-switcher
 
 A touchpad workspace switcher for [Omarchy](https://omarchy.org/) on Hyprland. It uses no
 compiled code, only Hyprland's Lua gesture API and an Omarchy shell plugin, so nothing needs
@@ -16,30 +16,44 @@ Colours follow the current Omarchy theme.
 ## Requirements
 
 - Hyprland 0.56 or newer, with the Lua config. The switcher uses Lua live gestures.
-- The Omarchy shell (Quickshell), which draws the grid.
+- Omarchy, whose shell draws the grid.
 
 ## Install
 
-```bash
-cp hypr/ws-switcher.lua ~/.config/hypr/
-cp -r plugin/ultron.wsswitcher ~/.config/omarchy/plugins/
-echo 'require("hypr.ws-switcher")' >> ~/.config/hypr/hyprland.lua
-omarchy plugin enable ultron.wsswitcher
-hyprctl reload
-```
+1. Add the shell plugin. This clones the repo into `~/.config/omarchy/plugins/hypr-ws-switcher/`:
 
-Then turn off any other 3-finger gesture. Omarchy's default is in `~/.config/hypr/input.lua`:
+   ```bash
+   omarchy plugin add https://github.com/thearpankumar/hypr-ws-switcher --enable
+   ```
 
-```lua
--- hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
-```
+2. Load the gesture: add these lines to `~/.config/hypr/hyprland.lua`.
 
-Also move any Hyprland plugin that listens to 3-finger swipes to a different finger count.
+   ```lua
+   -- hypr-ws-switcher (installed with `omarchy plugin add`).
+   local ws_switcher = os.getenv("HOME") .. "/.config/omarchy/plugins/hypr-ws-switcher/hypr/ws-switcher.lua"
+   local ws_file = io.open(ws_switcher)
+   if ws_file then ws_file:close(); dofile(ws_switcher) end
+   ```
+
+3. Turn off Omarchy's own 3-finger workspace swipe in `~/.config/hypr/input.lua`:
+
+   ```lua
+   -- hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
+   ```
+
+   Also move any Hyprland plugin that listens to 3-finger swipes to a different finger count.
+
+4. Run `hyprctl reload`.
+
+Update with `omarchy plugin update hypr-ws-switcher`, then `omarchy restart shell` and
+`hyprctl reload`.
 
 ## Settings
 
-Tune it for your touchpad in the `settings` block at the top of `hypr/ws-switcher.lua`. Saving
-the file reloads Hyprland.
+Copy `examples/ws-switcher.conf.lua` to `~/.config/hypr/ws-switcher.conf.lua` and keep only
+the settings you change. The file returns a Lua table. Run `hyprctl reload` after editing. A
+setting with an unknown name or the wrong type is ignored; a file with an error falls back to
+the defaults and shows a notification.
 
 | Setting | Default | What |
 |---|---|---|
@@ -57,12 +71,12 @@ grid steps and writes them to `$XDG_RUNTIME_DIR/omarchy-ws-switcher`, one line p
 `<seq> <phase> <col steps> <row steps>`. Each step uses up the motion on both axes, so sideways
 drift during an up swipe never adds up to a sideways move.
 
-The `ultron.wsswitcher` shell plugin watches that file and draws the grid. Cards shrink to fit
+The shell plugin (`Service.qml`) watches that file and draws the grid. Cards shrink to fit
 the screen, and rows are balanced. Live previews use Quickshell's `ScreencopyView`. They exist
 only while the grid is open: closing it destroys them, so they cost nothing when hidden.
 
 After editing the plugin's QML, run `omarchy restart shell`, because hot reload can leave it
-stale. `node plugin/ultron.wsswitcher/test.js` checks the selection and layout logic.
+stale. `node test.js` checks the selection and layout logic.
 
 ## Credits
 

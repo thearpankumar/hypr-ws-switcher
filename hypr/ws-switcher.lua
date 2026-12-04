@@ -1,7 +1,12 @@
--- Workspace switcher on a 3-finger swipe in any direction (see settings below).
+-- hypr-ws-switcher: workspace switcher on a 3-finger swipe in any direction.
+--
+-- Load it from ~/.config/hypr/hyprland.lua (see README):
+--   local ws_switcher = os.getenv("HOME") .. "/.config/omarchy/plugins/hypr-ws-switcher/hypr/ws-switcher.lua"
+--   local ws_file = io.open(ws_switcher)
+--   if ws_file then ws_file:close(); dofile(ws_switcher) end
 --
 -- Hyprland only reports the finger motion here; the switcher itself is the
--- omarchy shell plugin ultron.wsswitcher, which draws the grid and switches
+-- Omarchy shell plugin in this repo, which draws the grid and switches
 -- workspace when the fingers lift. The two talk through one small state file,
 -- so this uses only the public Lua gesture API (live gestures, Hyprland 0.56+)
 -- and needs no rebuild when Hyprland updates.
@@ -11,29 +16,38 @@
 --
 -- A quick sideways flick switches straight to the next or previous workspace
 -- instead (phase flick tells the shell to close without switching).
+--
+-- Settings: don't edit this file (updates replace it). Put the ones you want to
+-- change in ~/.config/hypr/ws-switcher.conf.lua, a file that returns a table;
+-- examples/ws-switcher.conf.lua lists them all. Run `hyprctl reload` after editing.
 
--- ---------------------------------------------------------------------------
--- Settings: tune these for your touchpad, save, and Hyprland reloads them.
--- ---------------------------------------------------------------------------
 local settings = {
-  -- Fingers for the swipe.
   fingers = 3,
-
-  -- Overall sensitivity. Higher moves the selection with less finger travel.
-  -- Try 1.5 on a small touchpad, 0.7 on a large one or if it feels jumpy.
   sensitivity = 1.0,
-
-  -- Finger travel, in touchpad units, for one card at sensitivity 1.0.
-  step_x = 110, -- sideways
-  step_y = 90, -- up and down
-
-  -- Quick sideways flick: switches workspace directly, without the grid.
-  flick = true, -- false: every swipe opens the grid
-  flick_ms = 300, -- a flick is over within this many milliseconds
-  flick_distance = 60, -- and moves at least this far sideways
-  flick_direction = 1, -- 1: fingers left = next workspace; -1: reversed
+  step_x = 110,
+  step_y = 90,
+  flick = true,
+  flick_ms = 300,
+  flick_distance = 60,
+  flick_direction = 1,
 }
--- ---------------------------------------------------------------------------
+
+local CONF = os.getenv("HOME") .. "/.config/hypr/ws-switcher.conf.lua"
+local conf_file = io.open(CONF, "r")
+if conf_file then
+  conf_file:close()
+  local ok, user = pcall(dofile, CONF)
+  if ok and type(user) == "table" then
+    for key, value in pairs(user) do
+      if settings[key] ~= nil and type(value) == type(settings[key]) then
+        settings[key] = value
+      end
+    end
+  else
+    -- A broken settings file must not take the gesture down: keep the defaults.
+    hl.notification.create({ text = "ws-switcher: " .. CONF .. " has an error, using defaults", timeout = 8000, icon = "warning" })
+  end
+end
 
 local STATE = (os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/omarchy-ws-switcher"
 local sensitivity = math.max(0.1, settings.sensitivity)

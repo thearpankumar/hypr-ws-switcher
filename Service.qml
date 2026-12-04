@@ -9,7 +9,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
-// Workspace switcher. ~/.config/hypr/ws-switcher.lua turns a 3-finger swipe
+// Workspace switcher. hypr/ws-switcher.lua (loaded by Hyprland) turns a 3-finger swipe
 // into grid steps in a state file; this shows the workspaces that hold windows,
 // with live window previews, and follows the steps.
 //
