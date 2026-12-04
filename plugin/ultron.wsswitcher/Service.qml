@@ -1,0 +1,452 @@
+import QtQuick
+import QtQuick.Effects
+import Quickshell
+import Quickshell.Hyprland
+import Quickshell.Io
+import Quickshell.Wayland
+import qs.Commons
+import qs.Commons as Commons
+import qs.Ui
+import "Model.js" as Model
+
+// Workspace switcher. ~/.config/hypr/ws-switcher.lua turns a 3-finger swipe
+// into grid steps in a state file; this shows the workspaces that hold windows,
+// with live window previews, and follows the steps.
+//
+// Lift after moving the selection: switch to it. Lift without moving: the grid
+// stays open (pinned); then swipe again, click a card, or use arrows + Enter.
+// Esc or a click outside closes it.
+Item {
+  id: root
+
+  readonly property string statePath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/omarchy-ws-switcher"
+
+  property bool opened: false
+  property bool pinned: false
+  // Held back for a moment so a quick flick (handled in the Lua) never flashes it.
+  property bool revealed: false
+  property var cards: []
+  property int selected: 0
+  property int activeId: -1
+  property int lastSeq: -1
+  property int lastCol: 0
+  property int lastRow: 0
+  property int gestureStart: 0
+
+  readonly property int columns: Model.columnsFor(cards.length)
+
+  Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
+
+  function snapshot() {
+    var windows = []
+    var tops = Hyprland.toplevels.values
+    for (var i = 0; i < tops.length; i++) {
+      var t = tops[i]
+      var ws = t.workspace
+      if (!ws) continue
+      var ipc = t.lastIpcObject || {}
+      windows.push({
+        workspaceId: ws.id,
+        workspaceName: ws.name,
+        appId: t.wayland && t.wayland.appId ? t.wayland.appId : (ipc["class"] || ""),
+        title: t.title || ipc.title || "",
+        toplevel: t,
+        monitor: ws.monitor
+      })
+    }
+    return Model.buildCards(windows)
+  }
+
+  function open() {
+    Hyprland.refreshToplevels()
+    var monitor = Hyprland.focusedMonitor
+    activeId = monitor && monitor.activeWorkspace ? monitor.activeWorkspace.id : -1
+    cards = snapshot()
+    selected = Model.indexOfWorkspace(cards, activeId)
+    pinned = false
+    revealed = false
+    opened = cards.length > 0
+    if (opened) revealTimer.restart()
+  }
+
+  function close() {
+    revealTimer.stop()
+    opened = false
+    // Destroys the previews: a ScreencopyView keeps capturing while it exists.
+    cards = []
+    pinned = false
+    watchdog.stop()
+  }
+
+  function commit(index) {
+    var card = cards[index]
+    close()
+    if (card && card.id !== activeId)
+      Hyprland.dispatch('hl.dsp.focus({ workspace = "' + card.id + '" })')
+  }
+
+  function step(dCol, dRow) {
+    selected = Model.move(selected, cards.length, columns, dCol, dRow)
+  }
+
+  function onState(text) {
+    var s = Model.parseState(text)
+    if (!s || s.seq === lastSeq) return
+    var first = lastSeq < 0
+    lastSeq = s.seq
+    if (first) return // the line that was there when the shell started
+
+    var begins = s.phase === "start" || s.phase === "move"
+    // Events can coalesce, so a move may arrive without its start.
+    if (s.phase === "start" || (s.phase === "move" && !opened)) {
+      if (!opened) open()
+      lastCol = 0
+      lastRow = 0
+      gestureStart = selected
+    }
+    if (!opened) return
+
+    if (begins) {
+      if (!pinned) watchdog.restart()
+      step(s.col - lastCol, s.row - lastRow)
+      lastCol = s.col
+      lastRow = s.row
+    } else if (s.phase === "end") {
+      if (selected !== gestureStart) commit(selected)
+      else { pinned = true; watchdog.stop() }
+    } else if (s.phase === "close" || s.phase === "flick" || !pinned) {
+      close()
+    }
+  }
+
+  FileView {
+    path: root.statePath
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: root.onState(text())
+  }
+
+  Timer {
+    id: revealTimer
+    interval: 120
+    onTriggered: root.revealed = true
+  }
+
+  // A finish that never arrives (Hyprland reload mid-swipe) must not leave it up.
+  Timer {
+    id: watchdog
+    interval: 10000
+    onTriggered: if (!root.pinned) root.close()
+  }
+
+  // Icons: the same scan the dock uses (app icons in the XDG icon dirs and
+  // pixmaps, SVG first), since themed lookup misses hicolor-only web app icons.
+  property var iconIndex: ({})
+  property var pendingIconIndex: ({})
+
+  Process {
+    running: true
+    command: ["bash", "-c", [
+      'dirs="$HOME/.icons $HOME/.local/share/icons";',
+      'IFS=":"; for d in ${XDG_DATA_DIRS:-/usr/local/share:/usr/share}; do dirs="$dirs $d/icons"; done; unset IFS;',
+      '{',
+      '  for base in $dirs; do',
+      '    [[ -d $base ]] && find "$base" -path "*/apps/*" \\( -name "*.svg" -o -name "*.png" \\) 2>/dev/null;',
+      '  done;',
+      '  find /usr/share/pixmaps -maxdepth 1 \\( -name "*.svg" -o -name "*.png" \\) 2>/dev/null;',
+      '} | awk \'/\\.svg$/ { print; next } { png[++n] = $0 } END { for (i = 1; i <= n; i++) print png[i] }\''
+    ].join(' ')]
+    stdout: SplitParser {
+      onRead: function(line) {
+        var path = String(line || "").trim()
+        var file = path.slice(path.lastIndexOf("/") + 1)
+        var name = file.slice(0, file.lastIndexOf("."))
+        if (name && root.pendingIconIndex[name] === undefined) root.pendingIconIndex[name] = path
+      }
+    }
+    onExited: root.iconIndex = root.pendingIconIndex
+  }
+
+  function iconFor(appId) {
+    var entry = appId ? DesktopEntries.heuristicLookup(appId) : null
+    var name = entry && entry.icon ? entry.icon : appId
+    if (!name) return ""
+    if (name.charAt(0) === "/") return Util.fileUrl(name)
+    var found = root.iconIndex[name]
+    return found ? Util.fileUrl(found) : Quickshell.iconPath(name, true)
+  }
+
+  function labelFor(app) {
+    var entry = app.appId ? DesktopEntries.heuristicLookup(app.appId) : null
+    return entry && entry.name ? entry.name : (app.appId || app.title)
+  }
+
+  // Every colour comes from the theme, so it follows `omarchy theme set`.
+  readonly property color textColor: Commons.Color.popups.text
+  readonly property color accent: Commons.Color.accent
+  readonly property color base: Commons.Color.background
+
+  readonly property int pad: Style.space(18)
+  readonly property int gap: Style.space(16)
+  readonly property int cardPad: Style.space(10)
+  // Largest card (up to 300) that keeps the whole grid on screen.
+  readonly property int cardWidth: Model.cardWidthFor(cards.length,
+    overlay.width * 0.94 - pad * 2, overlay.height * 0.88 - pad * 2, gap,
+    cardPad * 3 + headerHeight, cardPad * 2, Style.space(300), Style.space(140))
+  readonly property int previewHeight: Math.round((cardWidth - cardPad * 2) * 10 / 16)
+  readonly property int headerHeight: Style.space(26)
+  readonly property int iconSize: Style.space(18)
+  readonly property int frameRadius: Style.space(26)
+  readonly property int cardRadius: Style.space(18)
+  readonly property int previewRadius: Style.space(12)
+
+  property Region passThrough: Region {}
+
+  OverlayWindow {
+    id: overlay
+    shown: root.opened && (root.revealed || root.pinned)
+    // Keys and clicks only once it stays open; during a swipe it is display only.
+    shownKeyboardFocus: root.pinned ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    WlrLayershell.namespace: "omarchy-ws-switcher"
+    mask: root.pinned ? null : root.passThrough
+
+    MouseArea {
+      anchors.fill: parent
+      enabled: root.pinned
+      onClicked: root.close()
+    }
+
+    Item {
+      anchors.fill: parent
+      focus: root.pinned
+      Keys.onPressed: function(event) {
+        var key = Util.readingKey ? Util.readingKey(event) : event.key
+        if (key === Qt.Key_Escape) root.close()
+        else if (key === Qt.Key_Return || key === Qt.Key_Enter || key === Qt.Key_Space) root.commit(root.selected)
+        else if (key === Qt.Key_Left) root.step(-1, 0)
+        else if (key === Qt.Key_Right) root.step(1, 0)
+        else if (key === Qt.Key_Up) root.step(0, -1)
+        else if (key === Qt.Key_Down) root.step(0, 1)
+        else return
+        event.accepted = true
+      }
+    }
+
+    // Glassy panel: translucent theme background, hairline border.
+    Rectangle {
+      id: frame
+      anchors.centerIn: parent
+      width: grid.width + root.pad * 2
+      height: grid.height + root.pad * 2
+      radius: root.frameRadius
+      color: Util.alpha(root.base, 0.92)
+      border.width: 1
+      border.color: Util.alpha(root.textColor, 0.10)
+
+      // Swallow clicks on the panel so they don't close it.
+      MouseArea { anchors.fill: parent; enabled: root.pinned }
+
+      Grid {
+        id: grid
+        x: root.pad
+        y: root.pad
+        columns: root.columns
+        spacing: root.gap
+
+        Repeater {
+          model: root.cards
+
+          Item {
+            id: card
+            required property var modelData
+            required property int index
+            readonly property bool isSelected: index === root.selected
+            readonly property var monitor: modelData.windows.length ? modelData.windows[0].monitor : null
+
+            width: root.cardWidth
+            height: root.cardPad + root.headerHeight + root.cardPad + root.previewHeight + root.cardPad
+
+            // Accent glow behind the selected card.
+            MultiEffect {
+              source: cardFill
+              anchors.fill: cardFill
+              visible: card.isSelected
+              shadowEnabled: true
+              shadowColor: root.accent
+              shadowBlur: 1.0
+              shadowOpacity: 0.75
+              blurMax: 40
+              autoPaddingEnabled: true
+            }
+
+            Rectangle {
+              id: cardFill
+              anchors.fill: parent
+              radius: root.cardRadius
+              color: card.isSelected
+                ? Qt.tint(Util.alpha(root.base, 0.95), Util.alpha(root.accent, 0.16))
+                : Util.alpha(root.textColor, 0.045)
+              border.width: card.isSelected ? Math.max(2, Style.space(2)) : 1
+              border.color: card.isSelected ? root.accent : Util.alpha(root.textColor, 0.09)
+            }
+
+            MouseArea {
+              anchors.fill: parent
+              enabled: root.pinned
+              hoverEnabled: true
+              onEntered: root.selected = card.index
+              onClicked: root.commit(card.index)
+            }
+
+            // Big number, app icons, window count.
+            Item {
+              id: header
+              x: root.cardPad
+              y: root.cardPad
+              width: parent.width - root.cardPad * 2
+              height: root.headerHeight
+
+              Rectangle {
+                id: numberChip
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.max(root.headerHeight, number.implicitWidth + Style.space(12))
+                height: root.headerHeight
+                radius: Style.space(8)
+                color: card.isSelected ? Util.alpha(root.accent, 0.20) : "transparent"
+
+                Text {
+                  id: number
+                  anchors.centerIn: parent
+                  textFormat: Text.PlainText
+                  text: card.modelData.name
+                  font.family: Style.font.family
+                  font.pixelSize: Style.font.heading
+                  font.bold: true
+                  color: root.textColor
+                }
+              }
+
+              Row {
+                anchors.left: numberChip.right
+                anchors.leftMargin: Style.space(8)
+                anchors.right: pill.left
+                anchors.rightMargin: Style.space(8)
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Style.space(6)
+                clip: true
+
+                Repeater {
+                  model: card.modelData.apps.slice(0, 4)
+
+                  Image {
+                    required property var modelData
+                    width: root.iconSize
+                    height: root.iconSize
+                    sourceSize.width: root.iconSize * 2
+                    sourceSize.height: root.iconSize * 2
+                    source: root.iconFor(modelData.appId)
+                    asynchronous: true
+                  }
+                }
+              }
+
+              Rectangle {
+                id: pill
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                width: count.implicitWidth + Style.space(16)
+                height: Style.space(20)
+                radius: height / 2
+                color: Util.alpha(root.textColor, 0.06)
+                border.width: 1
+                border.color: card.modelData.id === root.activeId ? Util.alpha(root.accent, 0.8) : Util.alpha(root.textColor, 0.14)
+
+                Text {
+                  id: count
+                  anchors.centerIn: parent
+                  textFormat: Text.PlainText
+                  text: strings.tn("windows", card.modelData.windows.length).arg(card.modelData.windows.length)
+                  font.family: Style.font.family
+                  font.pixelSize: Style.font.bodySmall
+                  color: root.textColor
+                }
+              }
+            }
+
+            // The workspace in miniature: every window where it sits on its monitor.
+            Rectangle {
+              id: preview
+              x: root.cardPad
+              y: header.y + header.height + root.cardPad
+              width: parent.width - root.cardPad * 2
+              height: root.previewHeight
+              radius: root.previewRadius
+              color: Qt.darker(root.base, 1.25)
+              border.width: 1
+              border.color: Util.alpha(root.textColor, 0.08)
+
+              readonly property int inset: Style.space(8)
+              readonly property real monX: card.monitor ? card.monitor.x : 0
+              readonly property real monY: card.monitor ? card.monitor.y : 0
+              readonly property real monW: card.monitor && card.monitor.scale ? card.monitor.width / card.monitor.scale : 1920
+              readonly property real monH: card.monitor && card.monitor.scale ? card.monitor.height / card.monitor.scale : 1200
+              readonly property real fit: Math.min((width - inset * 2) / monW, (height - inset * 2) / monH)
+
+              Item {
+                width: preview.monW * preview.fit
+                height: preview.monH * preview.fit
+                anchors.centerIn: parent
+                clip: true
+
+                Repeater {
+                  model: card.modelData.windows
+
+                  Item {
+                    id: win
+                    required property var modelData
+                    readonly property var ipc: modelData.toplevel ? modelData.toplevel.lastIpcObject : null
+                    readonly property var at: ipc && ipc.at ? ipc.at : [0, 0]
+                    readonly property var size: ipc && ipc.size ? ipc.size : [preview.monW, preview.monH]
+
+                    x: (at[0] - preview.monX) * preview.fit
+                    y: (at[1] - preview.monY) * preview.fit
+                    width: Math.max(1, size[0] * preview.fit)
+                    height: Math.max(1, size[1] * preview.fit)
+
+                    Rectangle {
+                      anchors.fill: parent
+                      radius: Style.space(4)
+                      color: Util.alpha(root.textColor, 0.06)
+                      border.width: 1
+                      border.color: Util.alpha(root.textColor, 0.12)
+                    }
+
+                    // Shown until the live capture has a frame.
+                    Image {
+                      anchors.centerIn: parent
+                      visible: !shot.hasContent
+                      width: Math.min(parent.width, parent.height) / 2
+                      height: width
+                      sourceSize.width: 64
+                      sourceSize.height: 64
+                      source: root.iconFor(win.modelData.appId)
+                      asynchronous: true
+                    }
+
+                    ScreencopyView {
+                      id: shot
+                      anchors.fill: parent
+                      captureSource: root.opened && win.modelData.toplevel ? win.modelData.toplevel.wayland : null
+                      live: root.opened
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
