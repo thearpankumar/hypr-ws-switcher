@@ -4,14 +4,29 @@ A touchpad workspace switcher for [Omarchy](https://omarchy.org/) on Hyprland. I
 compiled code, only Hyprland's Lua gesture API and an Omarchy shell plugin, so nothing needs
 rebuilding after Hyprland updates.
 
-A 3-finger swipe in any direction opens a grid of every workspace that has windows. Each card
-shows the workspace number, app icons, the window count, and live previews of its windows.
-Colours follow the current Omarchy theme.
+![The switcher open, with window previews blurred](preview.png)
 
-- Keep the fingers down and move them: the selection follows. Lift to switch to it.
-- Lift without moving: the grid stays open. Then swipe again, or use the arrow keys and
-  Enter. Esc or a click outside closes it. The mouse pointer never changes the selection.
-- A quick flick left or right skips the grid and goes to the next or previous workspace.
+Everything is done with three fingers on the touchpad. The mouse pointer is never used: the
+grid ignores it, and clicks pass through to the windows below.
+
+A 3-finger swipe opens a grid of every workspace that has windows. Each card shows the
+workspace number, app icons, the window count and live previews of its windows. Colours follow
+the current Omarchy theme.
+
+## Controls
+
+| Three fingers | What happens |
+|---|---|
+| Swipe in any direction and hold | The grid opens on the workspace you are on |
+| Keep holding and move the fingers | The selection moves card by card |
+| Lift after moving | Switches to the selected workspace |
+| Lift without moving | The grid stays open |
+| Swipe again while it is open | Moves the selection; lift to switch |
+| Swipe and lift again without moving | Closes the grid |
+| Quick flick left or right | Next or previous workspace, without the grid |
+
+While the grid is open, the keyboard works as a fallback: Esc closes it, and the arrow keys
+and Enter pick a workspace.
 
 ## Requirements
 

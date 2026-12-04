@@ -14,8 +14,9 @@ import "Model.js" as Model
 // with live window previews, and follows the steps.
 //
 // Lift after moving the selection: switch to it. Lift without moving: the grid
-// stays open (pinned); then swipe again or use arrows + Enter. The pointer never
-// selects: only the fingers (or keys) do. Esc or a click outside closes it.
+// stays open (pinned); swipe again to move the selection and lift to switch, or
+// swipe and lift again without moving to close it. The pointer is never used.
+// Esc closes it, and arrows + Enter work as a keyboard fallback.
 Item {
   id: root
 
@@ -32,6 +33,8 @@ Item {
   property int lastCol: 0
   property int lastRow: 0
   property int gestureStart: 0
+  // Whether the grid was already pinned open when this swipe began.
+  property bool pinnedAtStart: false
 
   readonly property int columns: Model.columnsFor(cards.length)
 
@@ -103,6 +106,7 @@ Item {
       lastCol = 0
       lastRow = 0
       gestureStart = selected
+      pinnedAtStart = pinned
     }
     if (!opened) return
 
@@ -113,6 +117,7 @@ Item {
       lastRow = s.row
     } else if (s.phase === "end") {
       if (selected !== gestureStart) commit(selected)
+      else if (pinnedAtStart) close() // swipe and lift again without moving: close
       else { pinned = true; watchdog.stop() }
     } else if (s.phase === "close" || s.phase === "flick" || !pinned) {
       close()
@@ -206,16 +211,11 @@ Item {
   OverlayWindow {
     id: overlay
     shown: root.opened && (root.revealed || root.pinned)
-    // Keys and clicks only once it stays open; during a swipe it is display only.
+    // Keys only once it stays open (Esc, arrows + Enter as a fallback).
     shownKeyboardFocus: root.pinned ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
     WlrLayershell.namespace: "omarchy-ws-switcher"
-    mask: root.pinned ? null : root.passThrough
-
-    MouseArea {
-      anchors.fill: parent
-      enabled: root.pinned
-      onClicked: root.close()
-    }
+    // Fingers only: the pointer never reaches the grid, clicks go to what is below.
+    mask: root.passThrough
 
     Item {
       anchors.fill: parent
@@ -243,9 +243,6 @@ Item {
       color: Util.alpha(root.base, 0.92)
       border.width: 1
       border.color: Util.alpha(root.textColor, 0.10)
-
-      // Swallow clicks on the panel so they don't close it; cards ignore the pointer.
-      MouseArea { anchors.fill: parent; enabled: root.pinned }
 
       Grid {
         id: grid
